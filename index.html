@@ -59,14 +59,10 @@ function officeForm(l={},b={}){
   field('Rate type',pick('rate_type',b.rate_type||'hour',[['hour','By the hour'],['flat','Flat rate']])),
   field('Rate ($)',input('rate','number',b.rate,1)));
  CHARGES.forEach(([k,n])=>f.append(el('label',{},el('input',{type:'checkbox',name:k,checked:!!b[k],style:'width:auto;margin-right:8px'}),n)));
- if(me.role==='owner')f.append(field('Pilots amount, flat ($)',input('pilots_amount','number',b.pilots_amount)),
-  field('Permits amount, flat ($)',input('permits_amount','number',b.permits_amount)),
-  field('Fuel surcharge type',pick('fuel_type',b.fuel_type||'percent',[['percent','Percentage of rate'],['hour','Per hour']])),
-  field('Fuel surcharge (% or $ per hour)',input('fuel_value','number',b.fuel_value)));
  f.append(el('button',{},'Save assignment'));
  f.onsubmit=async e=>{e.preventDefault();const v=new FormData(f),row={customer:v.get('customer'),driver_id:v.get('driver_id')||null};
   const saved=ok(await (l.id?db.from('loads').update(row).eq('id',l.id):db.from('loads').insert(row)).select().single());
-  ok(await db.from('load_billing').upsert({load_id:saved.id,rate:+v.get('rate'),rate_type:v.get('rate_type'),...(me.role==='owner'?{fuel_type:v.get('fuel_type'),...Object.fromEntries(['pilots_amount','permits_amount','fuel_value'].map(k=>[k,v.get(k)===''?null:+v.get(k)]))}:{}),...Object.fromEntries(CHARGES.map(([k])=>[k,v.has(k)]))}));show()};
+  ok(await db.from('load_billing').upsert({load_id:saved.id,rate:+v.get('rate'),rate_type:v.get('rate_type'),...Object.fromEntries(CHARGES.map(([k])=>[k,v.has(k)]))}));show()};
  return f
 }
 function driverForm(l){
@@ -87,9 +83,8 @@ function driverForm(l){
 function card(l,b){
  const a=el('article',{},el('h2',{},title(l)),el('div',{},`${l.customer}, ${l.location_name||'location not entered'}`),el('div',{},`${l.origin||'?'} to ${l.destination||'?'}, ${l.load_date}`),el('div',{},`Truck ${l.truck_number||'none'}, hours ${l.hours??'not entered'}, tribal ${l.tribal?'yes':'no'}`));
  if(b){const h=+l.hours||0,base=b.rate_type==='flat'?+b.rate:h*b.rate;
-  const fuel=!b.fuel_surcharge?0:b.fuel_type==='percent'?base*(b.fuel_value||0)/100:h*(b.fuel_value||0);
-  const pil=b.pilots?+b.pilots_amount||0:0,per=b.permits?+b.permits_amount||0:0;
-  a.append(el('div',{},`${b.rate_type==='flat'?'Flat rate':'Hourly rate'} ${money(+b.rate)}, base ${money(base)}`),el('div',{},`Fuel ${money(fuel)}, pilots ${money(pil)}, permits ${money(per)}`),el('strong',{},`Total ${money(base+fuel+pil+per)}`),el('details',{},el('summary',{},'Edit assignment'),officeForm(l,b)))}
+  const flags=CHARGES.filter(([k])=>b[k]).map(c=>c[1]).join(', ');
+  a.append(el('div',{},`${b.rate_type==='flat'?'Flat rate':'Hourly rate'} ${money(+b.rate)}`),el('strong',{},`Base amount ${money(base)}`),el('div',{},flags?'LOOK UP CHARGES: '+flags:'No extra charges'),el('details',{},el('summary',{},'Edit assignment'),officeForm(l,b)))}
  a.append(el('details',{open:!office()&&!l.location_name},el('summary',{},'Load details'),driverForm(l)));
  const st=el('select',{},...['assigned','picked up','delivered'].map(s=>el('option',{value:s},s)));
  st.value=l.status;st.onchange=async()=>ok(await db.rpc('set_status',{load:l.id,new_status:st.value}));
