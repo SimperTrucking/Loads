@@ -11,6 +11,9 @@ input,select,button{font:inherit;width:100%;padding:10px;margin:4px 0;border:1px
 button{background:var(--go);color:var(--on);font-weight:600}
 article,details{background:var(--card);border-left:6px solid var(--go);padding:12px;margin:12px 0;overflow-wrap:anywhere}
 a{color:var(--go);display:block;padding:6px 0}label{display:block;margin-top:6px;font-size:.9rem}
+h1{font-size:1.5rem;text-align:center}h2{font-size:1.2rem;margin:0 0 6px}
+article{border-radius:8px;padding:16px}article details{background:none;border:0;border-top:1px solid var(--line);margin:8px 0 0;padding:8px 0 0}
+summary{font-weight:600;padding:6px 0;cursor:pointer}article strong{display:block;margin-top:6px}
 </style></head><body><main id="app">Loading...</main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
@@ -59,7 +62,7 @@ function officeForm(l={},b={}){
   field('Rate type',pick('rate_type',b.rate_type||'hour',[['hour','By the hour'],['flat','Flat rate']])),
   field('Rate ($)',input('rate','number',b.rate,1)));
  CHARGES.forEach(([k,n])=>f.append(el('label',{},el('input',{type:'checkbox',name:k,checked:!!b[k],style:'width:auto;margin-right:8px'}),n)));
- f.append(el('button',{},'Save assignment'));
+ f.append(el('button',{},'Save load'));
  f.onsubmit=async e=>{e.preventDefault();const v=new FormData(f),row={customer:v.get('customer'),driver_id:v.get('driver_id')||null};
   const saved=ok(await (l.id?db.from('loads').update(row).eq('id',l.id):db.from('loads').insert(row)).select().single());
   ok(await db.from('load_billing').upsert({load_id:saved.id,rate:+v.get('rate'),rate_type:v.get('rate_type'),...Object.fromEntries(CHARGES.map(([k])=>[k,v.has(k)]))}));show()};
@@ -76,7 +79,7 @@ function driverForm(l){
   field('Number of hours',input('hours','number',l.hours)),
   field('Truck number',pick('truck_number',l.truck_number||'',[['','Select truck'],...list.map(t=>[t,t])])),
   field('Tribal',pick('tribal',String(!!l.tribal),[['false','No'],['true','Yes']])),
-  el('button',{},'Save load details'));
+  el('button',{},'Save driver entry'));
  f.onsubmit=async e=>{e.preventDefault();ok(await db.rpc('driver_save',{load:l.id,d:Object.fromEntries(new FormData(f))}));show()};
  return f
 }
@@ -84,18 +87,19 @@ function card(l,b){
  const a=el('article',{},el('h2',{},title(l)),el('div',{},`${l.customer}, ${l.location_name||'location not entered'}`),el('div',{},`${l.origin||'?'} to ${l.destination||'?'}, ${l.load_date}`),el('div',{},`Truck ${l.truck_number||'none'}, hours ${l.hours??'not entered'}, tribal ${l.tribal?'yes':'no'}`));
  if(b){const h=+l.hours||0,base=b.rate_type==='flat'?+b.rate:h*b.rate;
   const flags=CHARGES.filter(([k])=>b[k]).map(c=>c[1]).join(', ');
-  a.append(el('div',{},`${b.rate_type==='flat'?'Flat rate':'Hourly rate'} ${money(+b.rate)}`),el('strong',{},`Base amount ${money(base)}`),el('div',{},flags?'LOOK UP CHARGES: '+flags:'No extra charges'),el('details',{},el('summary',{},'Edit assignment'),officeForm(l,b)))}
- a.append(el('details',{open:!office()&&!l.location_name},el('summary',{},'Load details'),driverForm(l)));
+  a.append(el('div',{},`${b.rate_type==='flat'?'Flat rate':'Hourly rate'} ${money(+b.rate)}`),el('strong',{},`Base amount ${money(base)}`),el('div',{},flags?'LOOK UP CHARGES: '+flags:'No extra charges'),el('details',{},el('summary',{},'Edit load'),officeForm(l,b)))}
+ a.append(el('details',{open:!office()&&!l.location_name},el('summary',{},'Driver entry'),driverForm(l)));
  const st=el('select',{},...['assigned','picked up','delivered'].map(s=>el('option',{value:s},s)));
  st.value=l.status;st.onchange=async()=>ok(await db.rpc('set_status',{load:l.id,new_status:st.value}));
  a.append(field('Status',st));
- l.load_miles.forEach(m=>a.append(el('button',{onclick:async()=>{if(confirm('Remove these miles?')){ok(await db.from('load_miles').delete().match({load_id:l.id,state:m.state}));show()}}},`${m.state}: ${m.miles} mi (remove)`)));
+ const miles=el('details',{open:!office()},el('summary',{},'Miles by state'));
+ l.load_miles.forEach(m=>miles.append(el('button',{onclick:async()=>{if(confirm('Remove these miles?')){ok(await db.from('load_miles').delete().match({load_id:l.id,state:m.state}));show()}}},`${m.state}: ${m.miles} mi (remove)`)));
  const s=el('input',{placeholder:'State (TX)',required:true,maxLength:2,pattern:'[A-Za-z]{2}'}),n=el('input',{placeholder:'Total miles in that state',type:'number',min:'0.1',step:'any',required:true});
  const mf=el('form',{},s,n,el('button',{},'Save miles'));
  mf.onsubmit=async e=>{e.preventDefault();ok(await db.from('load_miles').upsert({load_id:l.id,state:s.value.toUpperCase(),miles:+n.value}));show()};
  const up=el('input',{type:'file',multiple:true,accept:'image/*,.pdf'}),note=el('div'),files=el('div');
  up.onchange=()=>upload(l,[...up.files],note,files);
- a.append(mf,field('Upload paperwork (select all pages at once)',up),note,files);listFiles(l,files);
+ miles.append(mf);a.append(miles,el('details',{open:!office()},el('summary',{},'Paperwork'),field('Upload (select all pages at once)',up),note,files));listFiles(l,files);
  return a
 }
 async function listFiles(l,box){
